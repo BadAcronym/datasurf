@@ -79,17 +79,19 @@ HuffmanTree;
 // to read, `doneReading` will be false.
 extern DeflateInfo dsReadZlibPtr
 (
-    const u08 *zlib,
-    u08       *dest,
+    const u08 *src,
+    u64       srcLen,
+    u08       *dst,
     u64       cap
 );
 
 extern DeflateInfo dsReadDeflate
 (
     const u08 *src,
+    u64       srcLen,
     u08       *dst,
-    u32       *checksum,
-    u64       cap
+    u64       dstLen,
+    u32       *checksum
 );
 
 extern u64 dsQueryMonotonic

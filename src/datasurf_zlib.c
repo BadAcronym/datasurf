@@ -60,13 +60,14 @@ f_internal bool validateInfo
 
 DeflateInfo dsReadZlibPtr
 (
-    const u08 *zlib,
-    u08       *dest,
-    u64       cap
+    const u08 *src,
+    u64       srcLen,
+    u08       *dst,
+    u64       dstLen
 ){
     DeflateInfo defInfo = {0};
 
-    ZLibUnion uInfo = { .data = {zlib[0], zlib[1], zlib[2]} };
+    ZLibUnion uInfo = { .data = {src[0], src[1], src[2]} };
     ZlibInfo  info  = uInfo.info;
 
     if(!validateInfo(&uInfo, &info))
@@ -80,7 +81,7 @@ DeflateInfo dsReadZlibPtr
 
     if(info.FDICT)
     {
-        DICTID = *(u32*)(&zlib[2]);
+        DICTID = *(u32*)(&src[2]);
 
         //
         DS_ERROR("unknown zlib dictionary ID: %"PRIu32, DICTID);
@@ -89,8 +90,8 @@ DeflateInfo dsReadZlibPtr
     }
     else
     {
-        defInfo = dsReadDeflate(&zlib[2], dest, &madeChecksum, cap);
-        u08 *trailer = (u08*)(zlib + 2 + defInfo.bytesRead);
+        defInfo = dsReadDeflate(&src[2], srcLen, dst, dstLen, &madeChecksum);
+        u08 *trailer = (u08*)(src + 2 + defInfo.bytesRead);
 
         readChecksum = (u32)trailer[0] << 24 |
                        (u32)trailer[1] << 16 |

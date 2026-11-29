@@ -282,10 +282,12 @@ f_internal inline void destroyTree
 //     }
 //     return U16MAX;
 // }
-f_internal u16 decodeSymbol
+
+f_internal inline u16 decodeSymbol
 (
     const HuffmanTree *tree,
     const u08         *src,
+    u64               srcLen,
     u08               *currBitOffset,
     u64               *iterator
 ){
@@ -319,6 +321,7 @@ f_internal u08 *decodeHuffmanTrees
     HuffmanTree *litLenTree,
     HuffmanTree *distanceTree,
     const u08   *src,
+    u64         srcLen,
     u08         *dst,
     u08         *og,
     u08         *bitOffset,
@@ -331,7 +334,7 @@ f_internal u08 *decodeHuffmanTrees
 
     for(;;)
     {
-        u16 symbol = decodeSymbol(litLenTree, src, bitOffset, iterator);
+        u16 symbol = decodeSymbol(litLenTree, src, srcLen, bitOffset, iterator);
 
         DS_ASSERT(symbol < 286, "a symbol of 286 or higher cannot be "
                   "interpreted for the literal/length tree.");
@@ -380,7 +383,7 @@ f_internal u08 *decodeHuffmanTrees
             length = 258;
         }
 
-        symbol = decodeSymbol(distanceTree, src, bitOffset, iterator);
+        symbol = decodeSymbol(distanceTree, src, srcLen, bitOffset, iterator);
 
         DS_ASSERT(symbol < 30, "a symbol of 30 or higher cannot be "
                   "interpreted for the distance tree.");
@@ -449,11 +452,11 @@ f_internal u08 *readNoHuffBlock
     DeflateInfo *info,
     const u08   *src,
     u08         *dst,
+    u64         dstLen,
     u08         *bitOffset,
     u64         *iterator,
     u32         *adlerA,
-    u32         *adlerB,
-    u64         cap
+    u32         *adlerB
 ){
     DS_TRACE("reading uncompressed block at byte %"PRIu64", bit offset %"PRIu8".",
              *iterator, *bitOffset);
@@ -492,7 +495,7 @@ f_internal u08 *readNoHuffBlock
         *adlerB = (*adlerB + *adlerA) % ADLER_PRIME;
         *iterator += 1;
 
-        if(info->bytesWritten >= cap)
+        if(info->bytesWritten >= dstLen)
         {
             return DS_END_EARLY;
         }
@@ -506,13 +509,14 @@ f_internal u08 *readStaticBlock
 (
     DeflateInfo *info,
     const u08   *src,
+    u64         srcLen,
     u08         *dst,
+    u64         dstLen,
     u08         *og,
     u08         *bitOffset,
     u64         *iterator,
     u32         *adlerA,
-    u32         *adlerB,
-    u64         cap
+    u32         *adlerB
 ){
     DS_TRACE("reading static block at byte %"PRIu64", bit offset %"PRIu8".",
              *iterator, *bitOffset);
@@ -546,8 +550,8 @@ f_internal u08 *readStaticBlock
         buildTree(&staticDistanceTree, staticDistanceLengths, 32);
     }
 
-    dst = decodeHuffmanTrees(info, &staticLitLenTree, &staticDistanceTree, src, dst, og,
-                             bitOffset, iterator, adlerA, adlerB, cap);
+    dst = decodeHuffmanTrees(info, &staticLitLenTree, &staticDistanceTree, src, srcLen,
+                             dst, og, bitOffset, iterator, adlerA, adlerB, dstLen);
 
     return dst;
 }
@@ -556,13 +560,14 @@ f_internal u08 *readDynamicBlock
 (
     DeflateInfo *info,
     const u08   *src,
+    u64         srcLen,
     u08         *dst,
+    u64         dstLen,
     u08         *og,
     u08         *bitOffset,
     u64         *iterator,
     u32         *adlerA,
-    u32         *adlerB,
-    u64         cap
+    u32         *adlerB
 ){
     DS_TRACE("reading dynamic block at byte %"PRIu64", bit offset %"PRIu8".",
              *iterator, *bitOffset);
@@ -602,7 +607,7 @@ f_internal u08 *readDynamicBlock
 
     for(u16 j = 0; j < totalLength; ++j)
     {
-        u16 symbol = decodeSymbol(&encodedTree, src, bitOffset, iterator);
+        u16 symbol = decodeSymbol(&encodedTree, src, srcLen, bitOffset, iterator);
 
         DS_ASSERT(symbol < 19, "A symbol above 18 (%"PRIu32") from the compressed tree"
                   " cannot be interpreted.", symbol);
@@ -667,8 +672,8 @@ f_internal u08 *readDynamicBlock
     // literal
     // ...
 
-    dst = decodeHuffmanTrees(info, &literalLengthTree, &distanceTree, src, dst, og,
-                             bitOffset, iterator, adlerA, adlerB, cap);
+    dst = decodeHuffmanTrees(info, &literalLengthTree, &distanceTree, src, srcLen, dst,
+                             og, bitOffset, iterator, adlerA, adlerB, dstLen);
 
     destroyTree(&literalLengthTree);
     destroyTree(&distanceTree);
@@ -680,9 +685,10 @@ f_internal u08 *readDynamicBlock
 DeflateInfo dsReadDeflate
 (
     const u08 *src,
+    u64       srcLen,
     u08       *dst,
-    u32       *checksum,
-    u64       cap
+    u64       dstLen,
+    u32       *checksum
 ){
     u08 *og = dst;
 
@@ -712,8 +718,8 @@ DeflateInfo dsReadDeflate
 
         if(block.BTYPE == BTYPE_UNCROMPRESSED)
         {
-            dst = readNoHuffBlock(&resultInfo, src, dst, &bitOffset, &i, &adlerA,
-                                  &adlerB, cap);
+            dst = readNoHuffBlock(&resultInfo, src, dst, dstLen, &bitOffset, &i,
+                                  &adlerA, &adlerB);
             if(dst == DS_END_EARLY)
             {
                 resultInfo.doneReading = false;
@@ -728,8 +734,8 @@ DeflateInfo dsReadDeflate
         }
         else if(block.BTYPE == BTYPE_STATIC_HUFFMAN)
         {
-            dst = readStaticBlock(&resultInfo, src, dst, og, &bitOffset, &i, &adlerA,
-                                  &adlerB, cap);
+            dst = readStaticBlock(&resultInfo, src, srcLen, dst, dstLen, og, &bitOffset,
+                                  &i, &adlerA, &adlerB);
             if(dst == DS_END_EARLY)
             {
                 resultInfo.doneReading = false;
@@ -744,8 +750,8 @@ DeflateInfo dsReadDeflate
         }
         else if(block.BTYPE == BTYPE_DYNAMIC_HUFFMAN)
         {
-            dst = readDynamicBlock(&resultInfo, src, dst, og, &bitOffset, &i,
-                                   &adlerA, &adlerB, cap);
+            dst = readDynamicBlock(&resultInfo, src, srcLen, dst, dstLen, og,
+                                   &bitOffset, &i, &adlerA, &adlerB);
             if(dst == DS_END_EARLY)
             {
                 resultInfo.doneReading = false;

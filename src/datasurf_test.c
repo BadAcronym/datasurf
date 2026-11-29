@@ -49,7 +49,8 @@ int main
 
     DeflateInfo dfInfo = {0};
 
-    dfInfo = dsReadZlibPtr(uncompressed, testUncompressed, sizeof testUncompressed);
+    dfInfo = dsReadZlibPtr(uncompressed, sizeof uncompressed,
+                           testUncompressed, sizeof testUncompressed);
     if(!dfInfo.success)
     {
         DS_FAIL("dsReadZlibPtr: could not read uncompressed string.");
@@ -101,8 +102,8 @@ int main
     };
     u08 testFastCompressed[99] = {0};
 
-    dfInfo = dsReadZlibPtr(fastCompressed, testFastCompressed,
-                           sizeof testFastCompressed);
+    dfInfo = dsReadZlibPtr(fastCompressed, sizeof fastCompressed,
+                           testFastCompressed, sizeof testFastCompressed);
 
     if(!dfInfo.success)
     {
@@ -167,7 +168,8 @@ int main
     }
     u08 testMaxCompressed[61 * 39]  = {0};
 
-    dfInfo = dsReadZlibPtr(maxCompressed, testMaxCompressed, sizeof testMaxCompressed);
+    dfInfo = dsReadZlibPtr(maxCompressed, sizeof maxCompressed,
+                           testMaxCompressed, sizeof testMaxCompressed);
     if(!dfInfo.success)
     {
         DS_FAIL("dsReadZlibPtr: could not read string with max compression.");
@@ -196,7 +198,7 @@ int main
     u64 totalSize = sizeof bigUncompressed;
     u08 bigTest[totalSize];
 
-    dfInfo = dsReadZlibPtr(bigDcodeZlib, bigTest, totalSize);
+    dfInfo = dsReadZlibPtr(bigDcodeZlib, sizeof bigDcodeZlib, bigTest, totalSize);
     if(!dfInfo.success)
     {
         DS_FAIL("dsReadZlibPtr: could not read big data.");
@@ -227,7 +229,7 @@ int main
     };
     u08 alignmentBuf[120] = {0};
 
-    dfInfo = dsReadZlibPtr(stream, alignmentBuf, sizeof(alignmentBuf));
+    dfInfo = dsReadZlibPtr(stream, sizeof(stream), alignmentBuf, sizeof(alignmentBuf));
     if(!dfInfo.success)
     {
         DS_FAIL("dsReadZlibPtr: could not read 0 LEN data.");
@@ -264,7 +266,8 @@ int main
         u08 *hugeObjBuf = malloc(70 * 1024 * 1024);
 
         u64 start = dsQueryMonotonic();
-        dfInfo = dsReadZlibPtr(hugeObject.data, hugeObjBuf, 70 * 1024 * 1024);
+        dfInfo = dsReadZlibPtr(hugeObject.data, hugeObject.size,
+                               hugeObjBuf, 70 * 1024 * 1024);
         u64 hugeObjectNS  = dsQueryMonotonic() - start;
         f32 hugeObjectMS  = (f32)hugeObjectNS / 1000000.0f;
         f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
@@ -281,7 +284,8 @@ int main
         u08 *hugeObjBuf = malloc(530 * 1024 * 1024);
 
         u64 start = dsQueryMonotonic();
-        dfInfo = dsReadZlibPtr(hugeObject.data, hugeObjBuf, 530 * 1024 * 1024);
+        dfInfo = dsReadZlibPtr(hugeObject.data, hugeObject.size, hugeObjBuf,
+                               530 * 1024 * 1024);
         u64 hugeObject0NS  = dsQueryMonotonic() - start;
         f32 hugeObject0MS  = (f32)hugeObject0NS / 1000000.0f;
         f32 hugeObject0BPS = (f32)(dfInfo.bytesWritten) / (hugeObject0MS / 1000.0f);

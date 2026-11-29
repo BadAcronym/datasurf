@@ -7,6 +7,12 @@
 
 #define DS_END_EARLY ((u08*)1)
 
+s_global bool staticTreesInit = true;
+s_global HuffmanTree staticLitLenTree          = {0};
+s_global HuffmanTree staticDistanceTree        = {0};
+s_global u16         staticLitLenLengths[288]  = {0};
+s_global u16         staticDistanceLengths[32] = {0};
+
 s_global const u08 dynHuffCodelenghOrder[19] =
 {
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
@@ -511,41 +517,37 @@ f_internal u08 *readStaticBlock
     DS_TRACE("reading static block at byte %"PRIu64", bit offset %"PRIu8".",
              *iterator, *bitOffset);
 
-    u16 litLenLengths[288] = {0};
+    if(staticTreesInit)
+    {
+        staticTreesInit = false;
 
-    for(u16 i = 0; i < 144; ++i)
-    {
-        litLenLengths[i] = 8;
-    }
-    for(u16 i = 144; i < 256; ++i)
-    {
-        litLenLengths[i] = 9;
-    }
-    for(u16 i = 256; i < 280; ++i)
-    {
-        litLenLengths[i] = 7;
-    }
-    for(u16 i = 280; i < 288; ++i)
-    {
-        litLenLengths[i] = 8;
-    }
-    u16 distLengths[32] = {0};
-    for(u16 i = 0; i < 32; ++i)
-    {
-        distLengths[i] = 5;
+        for(u16 i = 0; i < 144; ++i)
+        {
+            staticLitLenLengths[i] = 8;
+        }
+        for(u16 i = 144; i < 256; ++i)
+        {
+            staticLitLenLengths[i] = 9;
+        }
+        for(u16 i = 256; i < 280; ++i)
+        {
+            staticLitLenLengths[i] = 7;
+        }
+        for(u16 i = 280; i < 288; ++i)
+        {
+            staticLitLenLengths[i] = 8;
+        }
+        for(u16 i = 0; i < 32; ++i)
+        {
+            staticDistanceLengths[i] = 5;
+        }
+
+        buildTree(&staticLitLenTree, staticLitLenLengths, 288);
+        buildTree(&staticDistanceTree, staticDistanceLengths, 32);
     }
 
-    HuffmanTree literalLengthTree = {0};
-    HuffmanTree distanceTree      = {0};
-
-    buildTree(&literalLengthTree, litLenLengths, 288);
-    buildTree(&distanceTree, distLengths, 32);
-
-    dst = decodeHuffmanTrees(info, &literalLengthTree, &distanceTree, src, dst, og,
+    dst = decodeHuffmanTrees(info, &staticLitLenTree, &staticDistanceTree, src, dst, og,
                              bitOffset, iterator, adlerA, adlerB, cap);
-
-    destroyTree(&literalLengthTree);
-    destroyTree(&distanceTree);
 
     return dst;
 }

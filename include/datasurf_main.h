@@ -1,8 +1,9 @@
 #ifndef DATASURF_H
 #define DATASURF_H
 
-#define f_internal static
-#define s_global   static
+#define f_internal   static
+#define s_global     static
+#define v_persistent static
 #define BILLION    1000000000L
 
 #define DS_LIKELY(c)   __builtin_expect(!!(c), 1)

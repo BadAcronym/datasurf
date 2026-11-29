@@ -5,13 +5,71 @@
 
 #include "pd_dyn_arr.h"
 
-#define DS_END_EARLY ((u08*)1)
+#define ADLER_PRIME 65521ULL
+
+#define BTYPE_UNCROMPRESSED   0x00
+#define BTYPE_STATIC_HUFFMAN  0x01
+#define BTYPE_DYNAMIC_HUFFMAN 0x02
+#define BTYPE_RESERVED        0x03
+
+#define DS_MAX_CODELEN        0x0F
+#define DS_HUFF_ROOT_BITS     9
+#define DS_HUFF_ROOT_SIZE     (1u << DS_HUFF_ROOT_BITS)
+
+typedef struct DeflateBlock
+{
+    u08 BFINAL : 1;
+    u08 BTYPE  : 2;
+    u08 BDATA  : 5;
+}
+DeflateBlock;
+
+typedef struct DynHuffBlock
+{
+    u08 HLIT  : 5;
+    u08 HDIST : 5;
+    u08 HCLEN : 4;
+}
+DynHuffBlock;
+
+typedef struct HuffmanCode
+{
+    u16 code;
+    u16 length;
+    u16 symbol;
+}
+HuffmanCode;
+
+typedef struct HuffmanNode
+{
+    i16 symbol;
+    i32 children[2];
+}
+HuffmanNode;
+
+typedef struct HuffmanRoot
+{
+    i16 symbol;
+    i32 node;
+    u08 bits;
+}
+HuffmanRoot;
+
+typedef struct HuffmanTree
+{
+    HuffmanNode *nodes;
+    HuffmanRoot root[DS_HUFF_ROOT_SIZE];
+    u16         nodeCount;
+}
+HuffmanTree;
 
 s_global bool staticTreesInit = true;
 s_global HuffmanTree staticLitLenTree          = {0};
 s_global HuffmanTree staticDistanceTree        = {0};
 s_global u16         staticLitLenLengths[288]  = {0};
 s_global u16         staticDistanceLengths[32] = {0};
+
+#define DS_END_EARLY ((u08*)1)
 
 s_global const u08 dynHuffCodelenghOrder[19] =
 {
@@ -130,8 +188,8 @@ f_internal void makeCanonicalCodes
     u16         symbolCount,
     HuffmanCode *codes
 ){
-    u16 count[MAX_CODELEN + 1]    = {0};
-    u16 nextCode[MAX_CODELEN + 1] = {0};
+    u16 count[DS_MAX_CODELEN + 1]    = {0};
+    u16 nextCode[DS_MAX_CODELEN + 1] = {0};
 
     for(u16 symbol = 0; symbol < symbolCount; ++symbol)
     {
@@ -142,14 +200,14 @@ f_internal void makeCanonicalCodes
     }
 
     u16 code = 0;
-    for(u08 bits = 1; bits < MAX_CODELEN + 1; ++bits)
+    for(u08 bits = 1; bits < DS_MAX_CODELEN + 1; ++bits)
     {
         code = (u16)((code + count[bits - 1]) << 1);
         nextCode[bits] = code;
     }
 
     i32 left = 1;
-    for(u08 i = 1; i < MAX_CODELEN + 1; ++i)
+    for(u08 i = 1; i < DS_MAX_CODELEN + 1; ++i)
     {
         left = (left << 1u) - count[i];
         DS_ASSERT(left > -1, "tree is oversubscribed.")
@@ -216,6 +274,45 @@ f_internal inline void insertCode
     tree->nodes[node].symbol = (i16)symbol;
 }
 
+f_internal void buildRootTable
+(
+    HuffmanTree *tree
+){
+    for(u16 prefix = 0; prefix < DS_HUFF_ROOT_SIZE; ++prefix)
+    {
+        HuffmanRoot *entry = &tree->root[prefix];
+
+        entry->symbol = -1;
+        entry->node   = -1;
+        entry->bits   = 0;
+
+        i32 node = 0;
+        u08 bit  = 0;
+        for(u08 depth = 0; depth < DS_HUFF_ROOT_BITS; ++depth)
+        {
+            bit  = (u08)((prefix >> depth) & 1u);
+            node = tree->nodes[node].children[bit];
+
+            if(node < 0)
+            {
+                break;
+            }
+
+            if(tree->nodes[node].symbol >= 0)
+            {
+                entry->symbol = tree->nodes[node].symbol;
+                entry->bits   = depth + 1;
+                break;
+            }
+        }
+
+        if(entry->symbol < 0 && node >= 0)
+        {
+            entry->node = node;
+        }
+    }
+}
+
 f_internal inline void buildTree
 (
     HuffmanTree *tree,
@@ -245,8 +342,9 @@ f_internal inline void buildTree
         }
         insertCode(tree, codes[i].code, codes[i].symbol, codes[i].length);
     }
-
     DS_TRACE("inserted %"PRIu32" codes into the tree.", symbolCount);
+
+    buildRootTable(tree);
 
     free(codes);
 }
@@ -269,14 +367,14 @@ f_internal inline void destroyTree
 //     ...
 // ){
 //     i32 node = 0;
-//     u16 bits = readBits(src, MAX_CODELEN, currBitOffset, iterator);
+//     u16 bits = readBits(src, DS_MAX_CODELEN, currBitOffset, iterator);
 //
-//     for(u08 i = 0; i < MAX_CODELEN; ++i)
+//     for(u08 i = 0; i < DS_MAX_CODELEN; ++i)
 //     {
 //         node = tree->nodes[node].children[(bool)(bits & (0x1 << i))];
 //         if(tree->nodes[node].symbol >= 0)
 //         {
-//             rewindBits(currBitOffset, iterator, MAX_CODELEN - (i + 1));
+//             rewindBits(currBitOffset, iterator, DS_MAX_CODELEN - (i + 1));
 //             return (u16)tree->nodes[node].symbol;
 //         }
 //     }
@@ -287,31 +385,87 @@ f_internal inline u16 decodeSymbol
 (
     const HuffmanTree *tree,
     const u08         *src,
-    u64               srcLen,
+    u64                srcLen,
     u08               *currBitOffset,
     u64               *iterator
 ){
     DS_ASSERT(*currBitOffset < 8, "currBitOffset cannot be bigger than 7.");
 
-    i32 node = 0;
+    u16 prefix    = 0;
+    u08 available = 0;
 
-    // read bits until the constructed code matches a value in the huffman tree that's
-    // used to read the other two huffman trees.
-    for(u08 i = 0; i < MAX_CODELEN; ++i)
+    for (u08 i = 0; i < DS_HUFF_ROOT_BITS; ++i)
     {
+        u64 byteDelta = ((u16)*currBitOffset + i) >> 3;
+
+        if (*iterator >= srcLen || byteDelta >= srcLen - *iterator)
+        {
+            break;
+        }
+
+        u08 bitOffset = (u08)(((u16)*currBitOffset + i) & 7u);
+        u08 bit = (u08)((src[*iterator + byteDelta] >> bitOffset) & 1u);
+
+        prefix |= (u16)bit << i;
+        ++available;
+    }
+
+    const HuffmanRoot *rootEntry = &tree->root[prefix];
+
+    // Fast path: the code ends within the bits we safely peeked.
+    if (rootEntry->symbol >= 0 && rootEntry->bits <= available)
+    {
+        u16 consumed = (u16)*currBitOffset + rootEntry->bits;
+        *iterator += consumed >> 3;
+        *currBitOffset = (u08)(consumed & 7u);
+        return (u16)rootEntry->symbol;
+    }
+
+    i32 node;
+    u08 depth;
+
+    // Long-code path: the first 9 bits lead to a non-terminal node.
+    if (available >= DS_HUFF_ROOT_BITS && rootEntry->node >= 0)
+    {
+        u16 consumed = (u16)*currBitOffset + DS_HUFF_ROOT_BITS;
+        *iterator += consumed >> 3;
+        *currBitOffset = (u08)(consumed & 7u);
+
+        node  = rootEntry->node;
+        depth = DS_HUFF_ROOT_BITS;
+    }
+    else
+    {
+        node  = 0;
+        depth = 0;
+    }
+
+    // Fallback: walk the tree, checking the input bound before every bit read.
+    for (; depth < DS_MAX_CODELEN; ++depth)
+    {
+        if (*iterator >= srcLen)
+        {
+            DS_ASSERT(0, "truncated input while decoding Huffman symbol.");
+            return U16MAX;
+        }
+
         u08 bit = (u08)readBits(src, 1, currBitOffset, iterator);
         node = tree->nodes[node].children[bit];
 
-        DS_ASSERT(node >= 0, "huffman code is invalid for the tree that was given.");
+        if (node < 0)
+        {
+            DS_ASSERT(0, "huffman code is invalid for the tree that was given.");
+            return U16MAX;
+        }
 
-        if(tree->nodes[node].symbol >= 0)
+        if (tree->nodes[node].symbol >= 0)
         {
             return (u16)tree->nodes[node].symbol;
         }
     }
 
     DS_ASSERT(0, "could not find huffman code (%"PRIu32") in the tree that was given "
-                 "within %"PRIu32" bits.", node, MAX_CODELEN);
+                 "within %"PRIu32" bits.", node, DS_MAX_CODELEN);
     return U16MAX;
 }
 

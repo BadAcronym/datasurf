@@ -16,6 +16,6 @@ valgrind              \
 --simulate-hwpref=yes \
 --cacheuse=yes        \
 --time-stamp=yes      \
-./bin/debug/datasurftest
+./bin/debug/datasurftest --small
 
 kcachegrind ./callgrind.*

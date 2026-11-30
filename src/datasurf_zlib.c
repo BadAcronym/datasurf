@@ -100,10 +100,10 @@ DeflateInfo dsReadZlibPtr
         defInfo.bytesRead += 4;
     }
 
-    DS_DEBUG("made checksum: 0x%"PRIX32, madeChecksum);
-    DS_DEBUG("read checksum: 0x%"PRIX32, readChecksum);
-    DS_DEBUG("read a total of %"PRIu64" compressed bytes.", defInfo.bytesRead);
-    DS_DEBUG("wrote a total of %"PRIu64" decompressed bytes.", defInfo.bytesWritten);
+    DS_TRACE("made checksum: 0x%"PRIX32, madeChecksum);
+    DS_TRACE("read checksum: 0x%"PRIX32, readChecksum);
+    DS_TRACE("read a total of %"PRIu64" compressed bytes.", defInfo.bytesRead);
+    DS_TRACE("wrote a total of %"PRIu64" decompressed bytes.", defInfo.bytesWritten);
 
     if(madeChecksum != readChecksum)
     {

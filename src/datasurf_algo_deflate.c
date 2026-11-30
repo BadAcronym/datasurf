@@ -7,8 +7,6 @@
 
 #define ADLER_PRIME 65521ULL
 
-#define ONE_MILLION 1000000ULL
-
 #define BTYPE_UNCROMPRESSED   0x00
 #define BTYPE_STATIC_HUFFMAN  0x01
 #define BTYPE_DYNAMIC_HUFFMAN 0x02
@@ -17,6 +15,7 @@
 #define DS_MAX_CODELEN        0x0F
 #define DS_HUFF_ROOT_BITS     9
 #define DS_HUFF_ROOT_SIZE     (1u << DS_HUFF_ROOT_BITS)
+#define DS_TABLE_MIN_LEN      0x100000 // 1MiB
 
 typedef struct DeflateBlock
 {
@@ -871,7 +870,7 @@ DeflateInfo dsReadDeflate
 ){
     u08 *og = dst;
 
-    bool useTable = srcLen > ONE_MILLION;
+    bool useTable = srcLen > DS_TABLE_MIN_LEN;
 
     u08 bitOffset = 0;
     u32 adlerA    = 1;

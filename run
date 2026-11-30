@@ -115,4 +115,4 @@ then
 fi
 
 chmod +x ./bin/$build/datasurftest
-./bin/$build/datasurftest
+./bin/$build/datasurftest $3 $4

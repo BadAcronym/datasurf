@@ -252,48 +252,75 @@ int main
         return failed;
     }
 
-    StringView bigTestIdent = pdCstrSV("--big");
+    StringView smallTestIdent = pdCstrSV("--small");
+    StringView bigTestIdent   = pdCstrSV("--big");
     StringView second = pdCstrSV(argv[1]);
+    StringView third  = pdCstrSV("");
 
-    if(!pdSVSame(second, bigTestIdent))
+    if(argc > 2)
     {
-        return failed;
+        third = pdCstrSV(argv[2]);
     }
 
-    if(pdVerifyPath(pdCstrSV("assets/hugePNG.zlib")))
+    if(pdSVSame(second, smallTestIdent) || pdSVSame(third, smallTestIdent))
     {
-        BinBuffer hugeObject = pdReadBinFile("assets/hugePNG.zlib");
-        u08 *hugeObjBuf = malloc(70 * 1024 * 1024);
-
         u64 start = dsQueryMonotonic();
-        dfInfo = dsReadZlibPtr(hugeObject.data, hugeObject.size,
-                               hugeObjBuf, 70 * 1024 * 1024);
-        u64 hugeObjectNS  = dsQueryMonotonic() - start;
-        f32 hugeObjectMS  = (f32)hugeObjectNS / 1000000.0f;
-        f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
+        // this is how many times 2048 fits into 1024*1024*100 (100MiB)
+        for(u32 i = 0; i < 51200; ++i)
+        {
+            dfInfo = dsReadZlibPtr(bigDcodeZlib, sizeof bigDcodeZlib, bigTest, 2048);
+            if(!dfInfo.success)
+            {
+                DS_FAIL("dsReadZlibPtr: could not read 'bigTest' in loop.");
+                ++failed;
+            }
+        }
+        u64 smallObjectNS  = dsQueryMonotonic() - start;
+        f32 smallObjectMS  = (f32)smallObjectNS / 1000000.0f;
+        f32 smallObjectBPS = (f32)((f32)dfInfo.bytesWritten * 51200.0f) /
+                                   (smallObjectMS / 1000.0f);
 
-        free(hugeObjBuf);
-
-        printf("huge Object test 0 took %7.2f ms. Throughput: %6.2f MB/s\n",
-               hugeObjectMS, hugeObjectBPS / 1000000.0f);
+        printf("small Objects test took %7.2f ms. Throughput: %6.2f MB/s\n",
+               smallObjectMS, smallObjectBPS / 1000000.0f);
     }
 
-    if(pdVerifyPath(pdCstrSV("assets/hugePack.zlib")))
+    if(pdSVSame(second, bigTestIdent) || pdSVSame(third, bigTestIdent))
     {
-        BinBuffer hugeObject = pdReadBinFile("assets/hugePack.zlib");
-        u08 *hugeObjBuf = malloc(530 * 1024 * 1024);
+        if(pdVerifyPath(pdCstrSV("assets/hugePNG.zlib")))
+        {
+            BinBuffer hugeObject = pdReadBinFile("assets/hugePNG.zlib");
+            u08 *hugeObjBuf = malloc(70 * 1024 * 1024);
 
-        u64 start = dsQueryMonotonic();
-        dfInfo = dsReadZlibPtr(hugeObject.data, hugeObject.size, hugeObjBuf,
-                               530 * 1024 * 1024);
-        u64 hugeObject0NS  = dsQueryMonotonic() - start;
-        f32 hugeObject0MS  = (f32)hugeObject0NS / 1000000.0f;
-        f32 hugeObject0BPS = (f32)(dfInfo.bytesWritten) / (hugeObject0MS / 1000.0f);
+            u64 start = dsQueryMonotonic();
+            dfInfo = dsReadZlibPtr(hugeObject.data, hugeObject.size,
+                                   hugeObjBuf, 70 * 1024 * 1024);
+            u64 hugeObjectNS  = dsQueryMonotonic() - start;
+            f32 hugeObjectMS  = (f32)hugeObjectNS / 1000000.0f;
+            f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
 
-        free(hugeObjBuf);
+            free(hugeObjBuf);
 
-        printf("huge Object test 1 took %7.2f ms. Throughput: %6.2f MB/s\n",
-               hugeObject0MS, hugeObject0BPS / 1000000.0f);
+            printf("huge Object test 0 took %7.2f ms. Throughput: %6.2f MB/s\n",
+                   hugeObjectMS, hugeObjectBPS / 1000000.0f);
+        }
+
+        if(pdVerifyPath(pdCstrSV("assets/hugePack.zlib")))
+        {
+            BinBuffer hugeObject = pdReadBinFile("assets/hugePack.zlib");
+            u08 *hugeObjBuf = malloc(530 * 1024 * 1024);
+
+            u64 start = dsQueryMonotonic();
+            dfInfo = dsReadZlibPtr(hugeObject.data, hugeObject.size, hugeObjBuf,
+                                   530 * 1024 * 1024);
+            u64 hugeObject0NS  = dsQueryMonotonic() - start;
+            f32 hugeObject0MS  = (f32)hugeObject0NS / 1000000.0f;
+            f32 hugeObject0BPS = (f32)(dfInfo.bytesWritten) / (hugeObject0MS / 1000.0f);
+
+            free(hugeObjBuf);
+
+            printf("huge Object test 1 took %7.2f ms. Throughput: %6.2f MB/s\n",
+                   hugeObject0MS, hugeObject0BPS / 1000000.0f);
+        }
     }
 
     return failed;

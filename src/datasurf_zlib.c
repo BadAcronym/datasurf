@@ -76,7 +76,6 @@ DeflateInfo dsReadZlibPtr
     }
 
     u32 DICTID       = 0;
-    u32 madeChecksum = 0;
     u32 readChecksum = 0;
 
     if(info.FDICT)
@@ -90,7 +89,8 @@ DeflateInfo dsReadZlibPtr
     }
     else
     {
-        defInfo = dsReadDeflate(&src[2], srcLen, dst, dstLen, &madeChecksum);
+        defInfo = dsReadDeflate(&src[2], srcLen, dst, dstLen);
+
         u08 *trailer = (u08*)(src + 2 + defInfo.bytesRead);
 
         readChecksum = (u32)trailer[0] << 24 |
@@ -100,15 +100,15 @@ DeflateInfo dsReadZlibPtr
         defInfo.bytesRead += 4;
     }
 
-    DS_TRACE("made checksum: 0x%"PRIX32, madeChecksum);
+    DS_TRACE("made checksum: 0x%"PRIX32, defInfo.checksum);
     DS_TRACE("read checksum: 0x%"PRIX32, readChecksum);
-    DS_TRACE("read a total of %"PRIu64" compressed bytes.", defInfo.bytesRead);
+    DS_TRACE("read a total of  %"PRIu64" compressed bytes.",   defInfo.bytesRead);
     DS_TRACE("wrote a total of %"PRIu64" decompressed bytes.", defInfo.bytesWritten);
 
-    if(madeChecksum != readChecksum)
+    if(defInfo.checksum != readChecksum)
     {
         DS_WARN("made checksum (0x%X) does not match the read checksum (0x%X).",
-                 madeChecksum, readChecksum);
+                 defInfo.checksum, readChecksum);
         defInfo.success = false;
     }
 

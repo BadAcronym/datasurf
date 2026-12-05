@@ -22,6 +22,7 @@ typedef struct DeflateInfo
     u64  bytesWritten;
     bool doneReading;
     bool success;
+    u32  checksum;
 }
 DeflateInfo;
 
@@ -43,8 +44,7 @@ extern DeflateInfo dsReadDeflate
     const u08 *src,
     u64       srcLen,
     u08       *dst,
-    u64       dstLen,
-    u32       *checksum
+    u64       dstLen
 );
 
 extern u64 dsQueryMonotonic

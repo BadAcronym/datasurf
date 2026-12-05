@@ -64,6 +64,29 @@ typedef struct HuffmanTree
 }
 HuffmanTree;
 
+typedef struct DeflateUncompressedInfo
+{
+    DeflateInfo *defInfo;
+    const u08   *src;
+    u08         *dst;
+    u64         dstLen;
+    u08         *bitOffset;
+    u64         *iterator;
+    u32         *adlerA;
+    u32         *adlerB;
+}
+DeflateUncompressedInfo;
+
+// typedef struct DeflateStaticBlockInfo
+// {
+// }
+// ;
+//
+// typedef struct DeflateDynamicBlockInfo
+// {
+// }
+// ;
+
 #define DS_END_EARLY ((u08*)1)
 
 s_global const u08 dynHuffCodelenghOrder[19] =
@@ -584,29 +607,22 @@ f_internal u08 *decodeHuffmanTrees
     }
 }
 
-f_internal u08 *readNoHuffBlock
+f_internal u08 *readUncompressedBlock
 (
-    DeflateInfo *info,
-    const u08   *src,
-    u08         *dst,
-    u64         dstLen,
-    u08         *bitOffset,
-    u64         *iterator,
-    u32         *adlerA,
-    u32         *adlerB
+    DeflateUncompressedInfo *info
 ){
     DS_TRACE("reading uncompressed block at byte %"PRIu64", bit offset %"PRIu8".",
-             *iterator, *bitOffset);
+             *info->iterator, *info->bitOffset);
 
-    if(*bitOffset)
+    if(*info->bitOffset)
     {
-        readBits(src, (8 - *bitOffset), bitOffset, iterator);
+        readBits(info->src, (8 - *info->bitOffset), info->bitOffset, info->iterator);
     }
 
-    u16 LEN = readBits(src, 8, bitOffset, iterator);
-    LEN += (readBits(src, 8, bitOffset, iterator) << 8);
-    u16 NLEN = readBits(src, 8, bitOffset, iterator);
-    NLEN += (readBits(src, 8, bitOffset, iterator) << 8);
+    u16 LEN = readBits(info->src, 8, info->bitOffset, info->iterator);
+    LEN += (readBits(info->src, 8, info->bitOffset, info->iterator) << 8);
+    u16 NLEN = readBits(info->src, 8, info->bitOffset, info->iterator);
+    NLEN += (readBits(info->src, 8, info->bitOffset, info->iterator) << 8);
 
     u16 COMP = LEN ^ 0xFFFF;
 
@@ -615,7 +631,7 @@ f_internal u08 *readNoHuffBlock
     if(!LEN)
     {
         DS_TRACE("skipping 0-length block.");
-        return dst;
+        return info->dst;
     }
 
     if(NLEN != COMP)
@@ -627,19 +643,19 @@ f_internal u08 *readNoHuffBlock
 
     for(u32 j = 0; j < LEN; ++j)
     {
-        *dst    = src[*iterator];
-        *adlerA = (*adlerA + *dst++)  % ADLER_PRIME;
-        *adlerB = (*adlerB + *adlerA) % ADLER_PRIME;
-        *iterator += 1;
+        *info->dst    = info->src[*info->iterator];
+        *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
+        *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
+        *info->iterator += 1;
 
-        if(info->bytesWritten >= dstLen)
+        if(info->defInfo->bytesWritten >= info->dstLen)
         {
             return DS_END_EARLY;
         }
-        ++info->bytesWritten;
+        ++info->defInfo->bytesWritten;
     }
 
-    return dst;
+    return info->dst;
 }
 
 f_internal u08 *readStaticBlock
@@ -871,8 +887,7 @@ DeflateInfo dsReadDeflate
     const u08 *src,
     u64       srcLen,
     u08       *dst,
-    u64       dstLen,
-    u32       *checksum
+    u64       dstLen
 ){
     u08 *og = dst;
 
@@ -882,11 +897,24 @@ DeflateInfo dsReadDeflate
     u32 adlerA    = 1;
     u32 adlerB    = 0;
 
+    u64 i = 0;
+    bool endStream = false;
+
     DeflateInfo  resultInfo = {0};
     DeflateBlock block      = {0};
 
-    u64 i = 0;
-    bool endStream = false;
+    DeflateUncompressedInfo uncompressedInfo = {0};
+    uncompressedInfo.defInfo  = &resultInfo;
+    uncompressedInfo.src      = src;
+    uncompressedInfo.dstLen   = dstLen;
+    uncompressedInfo.adlerA   = &adlerA;
+    uncompressedInfo.adlerB   = &adlerB;
+    uncompressedInfo.iterator = &i;
+
+    // TODO: store the static tree in here somehow?
+    // DeflateStaticBlockInfo  staticInfo       = {0};
+    // DeflateDynamicBlockInfo dynamicInfo      = {0};
+
     while(!endStream)
     {
         DS_TRACE("starting new block at byte %"PRIu64", bit offset %"PRIu8".",
@@ -904,8 +932,9 @@ DeflateInfo dsReadDeflate
 
         if(block.BTYPE == BTYPE_UNCROMPRESSED)
         {
-            dst = readNoHuffBlock(&resultInfo, src, dst, dstLen, &bitOffset, &i,
-                                  &adlerA, &adlerB);
+            uncompressedInfo.dst       = dst;
+            uncompressedInfo.bitOffset = &bitOffset;
+            dst = readUncompressedBlock(&uncompressedInfo);
             if(dst == DS_END_EARLY)
             {
                 resultInfo.doneReading = false;
@@ -968,7 +997,7 @@ DeflateInfo dsReadDeflate
     DS_TRACE("ending deflate stream at byte index %"PRIu64", bit offset %"PRIu8".", i,
              bitOffset);
 
-    *checksum = (adlerB << 16) | adlerA;
+    resultInfo.checksum  = (adlerB << 16) | adlerA;
     resultInfo.success   = true;
     resultInfo.bytesRead = i;
     return resultInfo;

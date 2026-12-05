@@ -280,12 +280,29 @@ int main
         f32 smallObjectBPS = (f32)((f32)dfInfo.bytesWritten * 51200.0f) /
                                    (smallObjectMS / 1000.0f);
 
-        printf("small Objects test took %7.2f ms. Throughput: %6.2f MB/s\n",
+        printf("small Objects (times 51k)  took %7.2f ms. Throughput: %6.2f MB/s\n",
                smallObjectMS, smallObjectBPS / 1000000.0f);
     }
 
     if(pdSVSame(second, bigTestIdent) || pdSVSame(third, bigTestIdent))
     {
+        if(pdVerifyPath(pdCstrSV("assets/hugeRAW.zlib")))
+        {
+            BinBuffer hugeObject = pdReadBinFile("assets/hugeRAW.zlib");
+            u08 *hugeObjBuf = malloc(90 * 1024 * 1024);
+
+            u64 start = dsQueryMonotonic();
+            dfInfo = dsReadZlibPtr(hugeObject.data, hugeObject.size,
+                                   hugeObjBuf, 90 * 1024 * 1024);
+            u64 hugeObjectNS  = dsQueryMonotonic() - start;
+            f32 hugeObjectMS  = (f32)hugeObjectNS / 1000000.0f;
+            f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
+
+            free(hugeObjBuf);
+            printf("huge Object (uncompressed) took %7.2f ms. Throughput: %6.2f MB/s\n",
+                   hugeObjectMS, hugeObjectBPS / 1000000.0f);
+        }
+
         if(pdVerifyPath(pdCstrSV("assets/hugePNG.zlib")))
         {
             BinBuffer hugeObject = pdReadBinFile("assets/hugePNG.zlib");
@@ -299,8 +316,24 @@ int main
             f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
 
             free(hugeObjBuf);
+            printf("huge Object (high entropy) took %7.2f ms. Throughput: %6.2f MB/s\n",
+                   hugeObjectMS, hugeObjectBPS / 1000000.0f);
+        }
 
-            printf("huge Object test 0 took %7.2f ms. Throughput: %6.2f MB/s\n",
+        if(pdVerifyPath(pdCstrSV("assets/hugeBMP.zlib")))
+        {
+            BinBuffer hugeObject = pdReadBinFile("assets/hugeBMP.zlib");
+            u08 *hugeObjBuf = malloc(80 * 1024 * 1024);
+
+            u64 start = dsQueryMonotonic();
+            dfInfo = dsReadZlibPtr(hugeObject.data, hugeObject.size,
+                                   hugeObjBuf, 80 * 1024 * 1024);
+            u64 hugeObjectNS  = dsQueryMonotonic() - start;
+            f32 hugeObjectMS  = (f32)hugeObjectNS / 1000000.0f;
+            f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
+
+            free(hugeObjBuf);
+            printf("huge Object (low entropy)  took %7.2f ms. Throughput: %6.2f MB/s\n",
                    hugeObjectMS, hugeObjectBPS / 1000000.0f);
         }
 
@@ -318,7 +351,7 @@ int main
 
             free(hugeObjBuf);
 
-            printf("huge Object test 1 took %7.2f ms. Throughput: %6.2f MB/s\n",
+            printf("huge Object (git packfile) took %7.2f ms. Throughput: %6.2f MB/s\n",
                    hugeObject0MS, hugeObject0BPS / 1000000.0f);
         }
     }

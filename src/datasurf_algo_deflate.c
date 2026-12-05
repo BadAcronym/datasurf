@@ -150,20 +150,23 @@ f_internal inline u16 readBits
     DS_ASSERT(*bitOffset < 8, "bitOffset cannot be bigger than 7.");
     DS_ASSERT(bitCount < 16, "maximum bit count to be read is 16.");
 
-    u16 value      = 0;
-    u08 bitsRead   = 0;
+    u16 value     = 0;
+    u08 bitsRead  = 0;
+    u08 available;
+    u08 take;
+    u16 part;
 
     while(bitCount > 0)
     {
-        u08 available = 8 - *bitOffset;
-        u08 take      = available;
+        available = 8 - *bitOffset;
+        take      = available;
 
         if(bitCount < available)
         {
             take = bitCount;
         }
 
-        u16 part = (src[*iterator] >> *bitOffset) & bitmasks[take];
+        part = (src[*iterator] >> *bitOffset) & bitmasks[take];
 
         value      |= part << bitsRead;
         bitsRead   += take;

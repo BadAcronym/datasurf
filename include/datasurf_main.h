@@ -26,17 +26,19 @@ typedef struct DeflateInfo
 }
 DeflateInfo;
 
-// `cap` is the actual cap on your output buffer size.
+// `dstLen` is the actual size of your output buffer.
 // returns both the compressed amount of bytes read,
 // as well as the decompressed amount of bytes produced.
-// if `cap` bytes are filled, but there is still more data
+// if `dstLen` bytes are filled, but there is still more data
 // to read, `doneReading` will be false.
-extern DeflateInfo dsReadZlibPtr
+// `validate` dictates whether the checksum will be calculated and checked.
+DeflateInfo dsReadZlibPtr
 (
     const u08 *src,
     u64       srcLen,
     u08       *dst,
-    u64       cap
+    u64       dstLen,
+    bool      validate
 );
 
 extern DeflateInfo dsReadDeflate
@@ -44,7 +46,8 @@ extern DeflateInfo dsReadDeflate
     const u08 *src,
     u64       srcLen,
     u08       *dst,
-    u64       dstLen
+    u64       dstLen,
+    bool      validate
 );
 
 extern u64 dsQueryMonotonic

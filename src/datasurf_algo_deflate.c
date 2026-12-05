@@ -17,6 +17,8 @@
 #define DS_HUFF_ROOT_SIZE     (1u << DS_HUFF_ROOT_BITS)
 #define DS_TABLE_MIN_LEN      0x100000 // 1MiB
 
+#define DS_END_EARLY ((u08*)1)
+
 typedef struct DeflateBlock
 {
     u08 BFINAL : 1;
@@ -78,17 +80,10 @@ typedef struct DeflateBlockInfo
     u64         *iterator;
     u32         *adlerA;
     u32         *adlerB;
+    bool        validate;
     bool        useTable;
 }
 DeflateBlockInfo;
-
-// TODO: use this for decodeHuffmanTrees :3
-// typedef struct DeflateDecodeTreesInfo
-// {
-// }
-// DeflateDecodeTreesInfo;
-
-#define DS_END_EARLY ((u08*)1)
 
 s_global const u08 dynHuffCodelenghOrder[19] =
 {
@@ -493,9 +488,17 @@ f_internal u08 *decodeHuffmanTrees
         if(symbol < 256)
         {
             // DS_TRACE("wrote literal: 0x%X", symbol);
-            *info->dst    = (u08)symbol;
-            *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
-            *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
+
+            if(DS_UNLIKELY(info->validate))
+            {
+                *info->dst    = (u08)symbol;
+                *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
+                *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
+            }
+            else
+            {
+                *info->dst++ = (u08)symbol;
+            }
 
             if(info->defInfo->bytesWritten >= info->dstLen)
             {
@@ -581,19 +584,37 @@ f_internal u08 *decodeHuffmanTrees
 
         // DS_TRACE("LZ77: (length: %"PRIu32", distance: %"PRIu32")", length, distance);
 
-        for(u16 l = 0; l < length; ++l)
+        // TESTING:
+        if(DS_UNLIKELY(info->validate))
         {
-            // DS_TRACE("wrote LZ77: 0x%X <- byte #%"PRIu64", source byte #%"PRIu64"",
-                     // *(dst - distance), (dst - og), (dst - og - distance));
-            *info->dst    = *(info->dst - distance);
-            *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
-            *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
-
-            if(info->defInfo->bytesWritten >= info->dstLen)
+            for(u16 l = 0; l < length; ++l)
             {
-                return DS_END_EARLY;
+                // DS_TRACE("wrote LZ77: 0x%X <- byte #%"PRIu64", source byte #%"PRIu64"",
+                         // *(dst - distance), (dst - og), (dst - og - distance));
+                *info->dst    = *(info->dst - distance);
+                *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
+                *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
+
+                if(info->defInfo->bytesWritten >= info->dstLen)
+                {
+                    return DS_END_EARLY;
+                }
+                ++info->defInfo->bytesWritten;
             }
-            ++info->defInfo->bytesWritten;
+        }
+        else
+        {
+            // PERF: make this memcpy.
+            for(u16 l = 0; l < length; ++l)
+            {
+                *info->dst++ = *(info->dst - distance);
+
+                if(info->defInfo->bytesWritten >= info->dstLen)
+                {
+                    return DS_END_EARLY;
+                }
+                ++info->defInfo->bytesWritten;
+            }
         }
     }
 }
@@ -636,18 +657,36 @@ f_internal u08 *readUncompressedBlock
         return 0;
     }
 
-    for(u32 j = 0; j < LEN; ++j)
+    if(DS_UNLIKELY(info->validate))
     {
-        *info->dst    = src[*iterator];
-        *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
-        *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
-        *iterator += 1;
-
-        if(info->defInfo->bytesWritten >= info->dstLen)
+        for(u32 j = 0; j < LEN; ++j)
         {
-            return DS_END_EARLY;
+            *info->dst = src[*iterator];
+            *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
+            *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
+            ++(*iterator);
+
+            if(info->defInfo->bytesWritten >= info->dstLen)
+            {
+                return DS_END_EARLY;
+            }
+            ++info->defInfo->bytesWritten;
         }
-        ++info->defInfo->bytesWritten;
+    }
+    else
+    {
+        // PERF: make this a memcpy call
+        for(u32 j = 0; j < LEN; ++j)
+        {
+            *info->dst++ = src[*iterator];
+            (*iterator)++;
+
+            if(info->defInfo->bytesWritten >= info->dstLen)
+            {
+                return DS_END_EARLY;
+            }
+            ++info->defInfo->bytesWritten;
+        }
     }
 
     return info->dst;
@@ -863,7 +902,8 @@ DeflateInfo dsReadDeflate
     const u08 *src,
     u64       srcLen,
     u08       *dst,
-    u64       dstLen
+    u64       dstLen,
+    bool      validate
 ){
     u08 *og = dst;
 
@@ -883,11 +923,15 @@ DeflateInfo dsReadDeflate
     blockInfo.srcLen    = srcLen;
     blockInfo.og        = og;
     blockInfo.dstLen    = dstLen;
-    blockInfo.adlerA    = &adlerA;
-    blockInfo.adlerB    = &adlerB;
     blockInfo.iterator  = &i;
     blockInfo.bitOffset = &bitOffset;
     blockInfo.useTable  = srcLen > DS_TABLE_MIN_LEN;
+    blockInfo.validate  = validate;
+    if(validate)
+    {
+        blockInfo.adlerA = &adlerA;
+        blockInfo.adlerB = &adlerB;
+    }
 
     while(!endStream)
     {
@@ -969,7 +1013,10 @@ DeflateInfo dsReadDeflate
     DS_TRACE("ending deflate stream at byte index %"PRIu64", bit offset %"PRIu8".", i,
              bitOffset);
 
-    resultInfo.checksum  = (adlerB << 16) | adlerA;
+    if(validate)
+    {
+        resultInfo.checksum = (adlerB << 16) | adlerA;
+    }
     resultInfo.success   = true;
     resultInfo.bytesRead = i;
     return resultInfo;

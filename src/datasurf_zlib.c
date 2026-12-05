@@ -26,6 +26,7 @@ typedef union ZLibUnion
 }
 ZLibUnion;
 
+#ifdef DEBUG
 f_internal bool validateInfo
 (
     ZLibUnion *uInfo,
@@ -57,23 +58,27 @@ f_internal bool validateInfo
 
     return true;
 }
+#endif
 
 DeflateInfo dsReadZlibPtr
 (
     const u08 *src,
     u64       srcLen,
     u08       *dst,
-    u64       dstLen
+    u64       dstLen,
+    bool      validate
 ){
     DeflateInfo defInfo = {0};
 
     ZLibUnion uInfo = { .data = {src[0], src[1], src[2]} };
     ZlibInfo  info  = uInfo.info;
 
+    #ifdef DEBUG
     if(!validateInfo(&uInfo, &info))
     {
         return (DeflateInfo){0};
     }
+    #endif
 
     u32 DICTID       = 0;
     u32 readChecksum = 0;
@@ -89,14 +94,16 @@ DeflateInfo dsReadZlibPtr
     }
     else
     {
-        defInfo = dsReadDeflate(&src[2], srcLen, dst, dstLen);
+        defInfo = dsReadDeflate(&src[2], srcLen, dst, dstLen, validate);
 
         u08 *trailer = (u08*)(src + 2 + defInfo.bytesRead);
 
-        readChecksum = (u32)trailer[0] << 24 |
-                       (u32)trailer[1] << 16 |
-                       (u32)trailer[2] << 8  |
-                       (u32)trailer[3];
+        if(validate)
+        {
+            readChecksum = (u32)trailer[0] << 24 | (u32)trailer[1] << 16 |
+                           (u32)trailer[2] << 8  | (u32)trailer[3];
+        }
+
         defInfo.bytesRead += 4;
     }
 
@@ -105,7 +112,7 @@ DeflateInfo dsReadZlibPtr
     DS_TRACE("read a total of  %"PRIu64" compressed bytes.",   defInfo.bytesRead);
     DS_TRACE("wrote a total of %"PRIu64" decompressed bytes.", defInfo.bytesWritten);
 
-    if(defInfo.checksum != readChecksum)
+    if(validate && defInfo.checksum != readChecksum)
     {
         DS_WARN("made checksum (0x%X) does not match the read checksum (0x%X).",
                  defInfo.checksum, readChecksum);

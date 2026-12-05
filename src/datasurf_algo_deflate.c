@@ -604,17 +604,24 @@ f_internal u08 *decodeHuffmanTrees
         }
         else
         {
-            // PERF: make this memcpy.
-            for(u16 l = 0; l < length; ++l)
+            if(info->defInfo->bytesWritten + length > info->dstLen)
             {
-                *info->dst++ = *(info->dst - distance);
-
-                if(info->defInfo->bytesWritten >= info->dstLen)
-                {
-                    return DS_END_EARLY;
-                }
-                ++info->defInfo->bytesWritten;
+                return DS_END_EARLY;
             }
+
+            if(DS_LIKELY(distance > length))
+            {
+                memcpy(info->dst, info->dst - distance, length);
+                info->dst += length;
+            }
+            else
+            {
+                for(u16 l = 0; l < length; ++l)
+                {
+                    *info->dst++ = *(info->dst - distance);
+                }
+            }
+            info->defInfo->bytesWritten += length;
         }
     }
 }
@@ -675,18 +682,10 @@ f_internal u08 *readUncompressedBlock
     }
     else
     {
-        // PERF: make this a memcpy call
-        for(u32 j = 0; j < LEN; ++j)
-        {
-            *info->dst++ = src[*iterator];
-            (*iterator)++;
-
-            if(info->defInfo->bytesWritten >= info->dstLen)
-            {
-                return DS_END_EARLY;
-            }
-            ++info->defInfo->bytesWritten;
-        }
+        memcpy(info->dst, src + *iterator, LEN);
+        info->dst += LEN;
+        *iterator += LEN;
+        info->defInfo->bytesWritten += LEN;
     }
 
     return info->dst;

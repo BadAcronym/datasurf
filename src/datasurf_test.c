@@ -307,7 +307,7 @@ int main
         f32 smallObjectBPS = (f32)((f32)dfInfo.bytesWritten * 51200.0f) /
                                    (smallObjectMS / 1000.0f);
 
-        printf("small Objects (times 51k)  took %7.2f ms. Throughput: %7.2f MB/s\n",
+        printf("small Objects (times 51k)  took %7.2f ms. Throughput: %8.2f MB/s\n",
                smallObjectMS, smallObjectBPS / 1000000.0f);
     }
 
@@ -326,7 +326,7 @@ int main
             f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
 
             free(hugeObjBuf);
-            printf("huge Object (uncompressed) took %7.2f ms. Throughput: %7.2f MB/s\n",
+            printf("huge Object (uncompressed) took %7.2f ms. Throughput: %8.2f MB/s\n",
                    hugeObjectMS, hugeObjectBPS / 1000000.0f);
         }
 
@@ -343,7 +343,7 @@ int main
             f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
 
             free(hugeObjBuf);
-            printf("huge Object (high entropy) took %7.2f ms. Throughput: %7.2f MB/s\n",
+            printf("huge Object (high entropy) took %7.2f ms. Throughput: %8.2f MB/s\n",
                    hugeObjectMS, hugeObjectBPS / 1000000.0f);
         }
 
@@ -360,7 +360,7 @@ int main
             f32 hugeObjectBPS = (f32)(dfInfo.bytesWritten) / (hugeObjectMS / 1000.0f);
 
             free(hugeObjBuf);
-            printf("huge Object (low entropy)  took %7.2f ms. Throughput: %7.2f MB/s\n",
+            printf("huge Object (low entropy)  took %7.2f ms. Throughput: %8.2f MB/s\n",
                    hugeObjectMS, hugeObjectBPS / 1000000.0f);
         }
 
@@ -378,7 +378,7 @@ int main
 
             free(hugeObjBuf);
 
-            printf("huge Object (git packfile) took %7.2f ms. Throughput: %7.2f MB/s\n",
+            printf("huge Object (git packfile) took %7.2f ms. Throughput: %8.2f MB/s\n",
                    hugeObject0MS, hugeObject0BPS / 1000000.0f);
         }
     }

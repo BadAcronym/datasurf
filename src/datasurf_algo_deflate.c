@@ -66,8 +66,15 @@ typedef struct HuffmanTree
 }
 HuffmanTree;
 
-// TODO: just save the static tree (with a flag?) in here, instead of making it
-// static. that should make it thread-safe!
+typedef struct StaticTree
+{
+    HuffmanTree litLenTree;
+    HuffmanTree distTree;
+    u16         *litLenLengths;
+    u16         *distLengths;
+}
+StaticTree;
+
 typedef struct DeflateBlockInfo
 {
     DeflateInfo *defInfo;
@@ -82,6 +89,7 @@ typedef struct DeflateBlockInfo
     u32         *adlerB;
     bool        validate;
     bool        useTable;
+    StaticTree  *staticTree;
 }
 DeflateBlockInfo;
 
@@ -587,13 +595,12 @@ f_internal u08 *decodeHuffmanTrees
 
         // DS_TRACE("LZ77: (length: %"PRIu32", distance: %"PRIu32")", length, distance);
 
-        // TESTING:
         if(DS_UNLIKELY(info->validate))
         {
             for(u16 l = 0; l < length; ++l)
             {
-                // DS_TRACE("wrote LZ77: 0x%X <- byte #%"PRIu64", source byte #%"PRIu64"",
-                         // *(dst - distance), (dst - og), (dst - og - distance));
+                // DS_TRACE("wrote LZ77: 0x%X <- byte #%"PRIu64", source byte #%"PRIu64,
+                // *(dst - distance), (dst - og), (dst - og - distance));
                 *info->dst    = *(info->dst - distance);
                 *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
                 *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
@@ -701,80 +708,45 @@ f_internal u08 *readStaticBlock
     DS_TRACE("reading static block at byte %"PRIu64", bit offset %"PRIu8".",
              *info->iterator, *info->bitOffset);
 
-    // FIXME: this is not thread safe.
-    // v_persistent bool staticTreesInit = true;
-    // v_persistent HuffmanTree staticLitLenTree          = {0};
-    // v_persistent HuffmanTree staticDistanceTree        = {0};
-    // v_persistent u16         staticLitLenLengths[288]  = {0};
-    // v_persistent u16         staticDistanceLengths[32] = {0};
-    //
-    // if(staticTreesInit)
-    // {
-    //     staticTreesInit = false;
-    //
-    //     for(u16 i = 0; i < 144; ++i)
-    //     {
-    //         staticLitLenLengths[i] = 8;
-    //     }
-    //     for(u16 i = 144; i < 256; ++i)
-    //     {
-    //         staticLitLenLengths[i] = 9;
-    //     }
-    //     for(u16 i = 256; i < 280; ++i)
-    //     {
-    //         staticLitLenLengths[i] = 7;
-    //     }
-    //     for(u16 i = 280; i < 288; ++i)
-    //     {
-    //         staticLitLenLengths[i] = 8;
-    //     }
-    //     for(u16 i = 0; i < 32; ++i)
-    //     {
-    //         staticDistanceLengths[i] = 5;
-    //     }
-    //
-    //     buildTree(&staticLitLenTree,   staticLitLenLengths,   288, useTable);
-    //     buildTree(&staticDistanceTree, staticDistanceLengths, 32,  useTable);
-    // }
-    //
-    // dst = decodeHuffmanTrees(info, &staticLitLenTree, &staticDistanceTree, src, srcLen,
-    //                          dst, dstLen, og, bitOffset, iterator, adlerA, adlerB,
-    //                          useTable);
+    if(!info->staticTree)
+    {
+        info->staticTree = calloc(sizeof(StaticTree), 1);
 
-    u16 litLenLengths[288] = {0};
+        info->staticTree->litLenLengths = calloc(288 * 2, 1);
+        info->staticTree->distLengths   = calloc(32  * 2, 1);
 
-    for(u16 i = 0; i < 144; ++i)
-    {
-        litLenLengths[i] = 8;
-    }
-    for(u16 i = 144; i < 256; ++i)
-    {
-        litLenLengths[i] = 9;
-    }
-    for(u16 i = 256; i < 280; ++i)
-    {
-        litLenLengths[i] = 7;
-    }
-    for(u16 i = 280; i < 288; ++i)
-    {
-        litLenLengths[i] = 8;
-    }
-    u16 distLengths[32] = {0};
-    for(u16 i = 0; i < 32; ++i)
-    {
-        distLengths[i] = 5;
+        HuffmanTree *staticLitLenTree      = &info->staticTree->litLenTree;
+        HuffmanTree *staticDistanceTree    = &info->staticTree->distTree;
+        u16         *staticLitLenLengths   = info->staticTree->litLenLengths;
+        u16         *staticDistanceLengths = info->staticTree->distLengths;
+
+        for(u16 i = 0; i < 144; ++i)
+        {
+            staticLitLenLengths[i] = 8;
+        }
+        for(u16 i = 144; i < 256; ++i)
+        {
+            staticLitLenLengths[i] = 9;
+        }
+        for(u16 i = 256; i < 280; ++i)
+        {
+            staticLitLenLengths[i] = 7;
+        }
+        for(u16 i = 280; i < 288; ++i)
+        {
+            staticLitLenLengths[i] = 8;
+        }
+        for(u16 i = 0; i < 32; ++i)
+        {
+            info->staticTree->distLengths[i] = 5;
+        }
+
+        buildTree(staticLitLenTree,   staticLitLenLengths,   288, info->useTable);
+        buildTree(staticDistanceTree, staticDistanceLengths, 32,  info->useTable);
     }
 
-    HuffmanTree literalLengthTree = {0};
-    HuffmanTree distanceTree      = {0};
-
-    buildTree(&literalLengthTree, litLenLengths, 288, info->useTable);
-    buildTree(&distanceTree, distLengths, 32, info->useTable);
-
-    info->dst = decodeHuffmanTrees(info, &literalLengthTree, &distanceTree);
-
-    destroyTree(&literalLengthTree);
-    destroyTree(&distanceTree);
+    info->dst = decodeHuffmanTrees(info, &info->staticTree->litLenTree,
+                                   &info->staticTree->distTree);
 
     return info->dst;
 }
@@ -1014,6 +986,15 @@ DeflateInfo dsReadDeflate
 
     DS_TRACE("ending deflate stream at byte index %"PRIu64", bit offset %"PRIu8".", i,
              bitOffset);
+
+    if(blockInfo.staticTree)
+    {
+        destroyTree(&blockInfo.staticTree->litLenTree);
+        destroyTree(&blockInfo.staticTree->distTree);
+        free(blockInfo.staticTree->litLenLengths);
+        free(blockInfo.staticTree->distLengths);
+        free(blockInfo.staticTree);
+    }
 
     if(validate)
     {

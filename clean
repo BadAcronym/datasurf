@@ -22,6 +22,16 @@ do
     rm $obj
 done
 
+for obj in *.obj
+do
+    if [[ ! -f $obj ]]
+    then
+        continue;
+    fi
+
+    rm $obj
+done
+
 for out in callgrind.*
 do
     if [[ ! -f $out ]]

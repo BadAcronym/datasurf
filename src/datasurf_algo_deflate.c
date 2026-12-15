@@ -60,9 +60,9 @@ HuffmanRoot;
 
 typedef struct HuffmanTree
 {
-    HuffmanNode *nodes;
-    HuffmanRoot root[DS_HUFF_ROOT_SIZE];
-    u16         nodeCount;
+    pdArr(HuffmanNode) nodes;
+    HuffmanRoot        root[DS_HUFF_ROOT_SIZE];
+    u16                nodeCount;
 }
 HuffmanTree;
 

@@ -12,10 +12,10 @@ valgrind              \
 --collect-bus=yes     \
 --cache-sim=yes       \
 --branch-sim=yes      \
---simulate-wb=yes     \
---simulate-hwpref=yes \
---cacheuse=yes        \
---time-stamp=yes      \
+--simulate-wb=no      \
+--simulate-hwpref=no  \
+--cacheuse=no         \
+--time-stamp=no       \
 ./bin/debug/datasurftest --small
 
 kcachegrind ./callgrind.*

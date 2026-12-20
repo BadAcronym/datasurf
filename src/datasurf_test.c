@@ -315,7 +315,7 @@ int main
     {
         if(pdVerifyPath(pdCstrSV("assets/hugeRAW.zlib")))
         {
-            BinBuffer hugeObject = pdReadBinFile("assets/hugeRAW.zlib");
+            BinBuffer hugeObject = pdBBReadFile("assets/hugeRAW.zlib");
             u08 *hugeObjBuf = malloc(90 * 1024 * 1024);
 
             u64 start = dsQueryMonotonic();
@@ -332,7 +332,7 @@ int main
 
         if(pdVerifyPath(pdCstrSV("assets/hugePNG.zlib")))
         {
-            BinBuffer hugeObject = pdReadBinFile("assets/hugePNG.zlib");
+            BinBuffer hugeObject = pdBBReadFile("assets/hugePNG.zlib");
             u08 *hugeObjBuf = malloc(70 * 1024 * 1024);
 
             u64 start = dsQueryMonotonic();
@@ -349,7 +349,7 @@ int main
 
         if(pdVerifyPath(pdCstrSV("assets/hugeBMP.zlib")))
         {
-            BinBuffer hugeObject = pdReadBinFile("assets/hugeBMP.zlib");
+            BinBuffer hugeObject = pdBBReadFile("assets/hugeBMP.zlib");
             u08 *hugeObjBuf = malloc(80 * 1024 * 1024);
 
             u64 start = dsQueryMonotonic();
@@ -366,7 +366,7 @@ int main
 
         if(pdVerifyPath(pdCstrSV("assets/hugePack.zlib")))
         {
-            BinBuffer hugeObject = pdReadBinFile("assets/hugePack.zlib");
+            BinBuffer hugeObject = pdBBReadFile("assets/hugePack.zlib");
             u08 *hugeObjBuf = malloc(530 * 1024 * 1024);
 
             u64 start = dsQueryMonotonic();

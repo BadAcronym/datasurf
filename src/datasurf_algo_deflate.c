@@ -212,58 +212,6 @@ f_internal inline u16 reverseBits
     return result;
 }
 
-f_internal void makeCanonicalCodes
-(
-    const u16   *lengths,
-    u16         symbolCount,
-    HuffmanCode *codes
-){
-    u16 count[DS_MAX_CODELEN + 1]    = {0};
-    u16 nextCode[DS_MAX_CODELEN + 1] = {0};
-
-    for(u16 symbol = 0; symbol < symbolCount; ++symbol)
-    {
-        if(lengths[symbol])
-        {
-            ++count[lengths[symbol]];
-        }
-    }
-
-    u16 code = 0;
-    for(u08 bits = 1; bits < DS_MAX_CODELEN + 1; ++bits)
-    {
-        code = (u16)((code + count[bits - 1]) << 1);
-        nextCode[bits] = code;
-    }
-
-    i32 left = 1;
-    for(u08 i = 1; i < DS_MAX_CODELEN + 1; ++i)
-    {
-        left = (left << 1u) - count[i];
-        DS_ASSERT(left > -1, "tree is oversubscribed.")
-    }
-
-    for(u16 symbol = 0; symbol < symbolCount; ++symbol)
-    {
-        u16 length = lengths[symbol];
-
-        codes[symbol].symbol = symbol;
-        codes[symbol].length = length;
-        codes[symbol].code   = 0;
-
-        if(length)
-        {
-            u16 canonical = nextCode[length]++;
-
-            DS_ASSERT(canonical < (1u << length), "canonical code overflow: "
-                      "symbol: %"PRIu32" length: %"PRIu32" code: %"PRIu32"", symbol,
-                      length, canonical);
-
-            codes[symbol].code = reverseBits(canonical, length);
-        }
-    }
-}
-
 f_internal inline void insertCode
 (
     HuffmanTree *tree,
@@ -350,28 +298,46 @@ f_internal inline void buildTree
     u16         symbolCount,
     bool        buildTable
 ){
-    HuffmanNode node   = {0};
-    HuffmanCode *codes = calloc(symbolCount, sizeof(HuffmanCode));
 
-    DS_ASSERT(codes, "failed to allocate HuffmanCode array.")
+    u16 count[DS_MAX_CODELEN + 1]    = {0};
+    u16 nextCode[DS_MAX_CODELEN + 1] = {0};
 
     pdArrReserve(tree->nodes, symbolCount);
 
     // root node
+    HuffmanNode node = {0};
     node.symbol      = -1;
     node.children[0] = -1;
     node.children[1] = -1;
     pdArrPush(tree->nodes, node);
 
-    makeCanonicalCodes(lengths, symbolCount, codes);
+    for(u16 symbol = 0; symbol < symbolCount; ++symbol)
+    {
+        if(lengths[symbol])
+        {
+            ++count[lengths[symbol]];
+        }
+    }
+
+    u16 code = 0;
+    for(u16 bits = 1; bits <= DS_MAX_CODELEN; ++bits)
+    {
+        code = (u16)((code + count[bits - 1]) << 1);
+        nextCode[bits] = code;
+    }
 
     for(u16 i = 0; i < symbolCount; ++i)
     {
-        if(!codes[i].length)
+        u16 length = lengths[i];
+        if(!length)
         {
             continue;
         }
-        insertCode(tree, codes[i].code, codes[i].symbol, codes[i].length);
+
+        u16 canonical = nextCode[length]++;
+        u16 reversed  = reverseBits(canonical, length);
+
+        insertCode(tree, reversed, i, length);
     }
     DS_TRACE("inserted %"PRIu32" codes into the tree.", symbolCount);
 
@@ -379,8 +345,6 @@ f_internal inline void buildTree
     {
         buildRootTable(tree);
     }
-
-    free(codes);
 }
 
 f_internal inline void destroyTree

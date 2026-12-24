@@ -360,18 +360,14 @@ f_internal inline void destroyTree
     }
 }
 
-// PERF: bottleneck!
-f_internal inline u16 decodeSymbol
+f_internal inline bool readFromRootTable
 (
     DeflateBlockInfo  *info,
-    const HuffmanTree *tree
+    const HuffmanTree *tree,
+    u16               *symbol,
+    HuffmanNode       **node,
+    u08               *depth
 ){
-    DS_ASSERT(*info->bitOffset < 8, "bitOffset cannot be bigger than 7.");
-
-    HuffmanNode *node = tree->nodes;
-
-    u08 depth = 0;
-
     u08 avail  = 0;
     u16 prefix = 0;
 
@@ -401,7 +397,8 @@ f_internal inline u16 decodeSymbol
         *info->iterator  += consumed >> 3;
         *info->bitOffset  = (u08)(consumed & 7u);
 
-        return (u16)rootEntry->symbol;
+        *symbol = (u16)rootEntry->symbol;
+        return true;
     }
 
     // The first 9 bits lead to a non-terminal tree node.
@@ -411,12 +408,31 @@ f_internal inline u16 decodeSymbol
         *info->iterator  += consumed >> 3;
         *info->bitOffset  = (u08)(consumed & 7u);
 
-        node  = rootEntry->node;
-        depth = tree->rootBits;
+        *node  = rootEntry->node;
+        *depth = tree->rootBits;
+    }
+
+    return false;
+}
+
+// PERF: bottleneck!
+f_internal inline u16 decodeSymbol
+(
+    DeflateBlockInfo  *info,
+    const HuffmanTree *tree
+){
+    DS_ASSERT(*info->bitOffset < 8, "bitOffset cannot be bigger than 7.");
+
+    HuffmanNode *node  = tree->nodes;
+    u08         depth  = 0;
+    u16         symbol = 0;
+
+    if(readFromRootTable(info, tree, &symbol, &node, &depth))
+    {
+        return symbol;
     }
 
     u08 bit = 0;
-
     for(; depth < DS_MAX_CODELEN; ++depth)
     {
         if(*info->iterator >= info->srcLen)

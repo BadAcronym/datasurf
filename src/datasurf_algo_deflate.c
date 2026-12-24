@@ -45,15 +45,15 @@ HuffmanCode;
 
 typedef struct HuffmanNode
 {
-    i16 symbol;
-    i32 children[2];
+    u16 symbol;
+    u16 children[2];
 }
 HuffmanNode;
 
 typedef struct HuffmanRoot
 {
-    i16 symbol;
-    i32 node;
+    u16 symbol;
+    u16 node;
     u08 bits;
 }
 HuffmanRoot;
@@ -224,20 +224,20 @@ f_internal inline void insertCode
     for(u08 i = 0; i < length; ++i)
     {
         u08 bit   = (code >> i) & 1;
-        i32 child = tree->nodes[node].children[bit];
+        u16 child = tree->nodes[node].children[bit];
 
-        if(child < 0)
+        if(child == U16MAX)
         {
             HuffmanNode tmp;
-            tmp.symbol      = -1;
-            tmp.children[0] = -1;
-            tmp.children[1] = -1;
+            tmp.symbol      = U16MAX;
+            tmp.children[0] = U16MAX;
+            tmp.children[1] = U16MAX;
 
             pdArrPush(tree->nodes, tmp);
-            child = (i16)(pdArrSize(tree->nodes) - 1);
+            child = (u16)(pdArrSize(tree->nodes) - 1);
             tree->nodes[node].children[bit] = child;
 
-            DS_ASSERT(child >= 0 && child < (i16)pdArrSize(tree->nodes),
+            DS_ASSERT(child < U16MAX && child < pdArrSize(tree->nodes),
                       "invalid Huffman child index: %"PRIi16", node count: %"PRIu64,
                       child, pdArrSize(tree->nodes));
         }
@@ -245,11 +245,11 @@ f_internal inline void insertCode
         node = child;
     }
 
-    DS_ASSERT(tree->nodes[node].symbol == -1, "huffman tree is constructed incorrectly."
-              "\nSymbol %"PRIu32" at node %"PRIu32" cannot be overwritten.",
+    DS_ASSERT(tree->nodes[node].symbol == U16MAX, "huffman tree is constructed "
+              "incorrectly.\nSymbol %"PRIu32" at node %"PRIu32" cannot be overwritten.",
               tree->nodes[node].symbol, node);
 
-    tree->nodes[node].symbol = (i16)symbol;
+    tree->nodes[node].symbol = symbol;
 }
 
 f_internal void buildRootTable
@@ -260,23 +260,23 @@ f_internal void buildRootTable
     {
         HuffmanRoot *entry = &tree->root[prefix];
 
-        entry->symbol = -1;
-        entry->node   = -1;
+        entry->symbol = U16MAX;
+        entry->node   = U16MAX;
         entry->bits   = 0;
 
-        i32 node = 0;
+        u16 node = 0;
         u08 bit  = 0;
         for(u08 depth = 0; depth < DS_HUFF_ROOT_BITS; ++depth)
         {
             bit  = (u08)((prefix >> depth) & 1u);
             node = tree->nodes[node].children[bit];
 
-            if(node < 0)
+            if(node == U16MAX)
             {
                 break;
             }
 
-            if(tree->nodes[node].symbol >= 0)
+            if(tree->nodes[node].symbol != U16MAX)
             {
                 entry->symbol = tree->nodes[node].symbol;
                 entry->bits   = depth + 1;
@@ -284,7 +284,7 @@ f_internal void buildRootTable
             }
         }
 
-        if(entry->symbol < 0 && node >= 0)
+        if(entry->symbol == U16MAX && node != U16MAX)
         {
             entry->node = node;
         }
@@ -306,9 +306,10 @@ f_internal inline void buildTree
 
     // root node
     HuffmanNode node = {0};
-    node.symbol      = -1;
-    node.children[0] = -1;
-    node.children[1] = -1;
+    node.symbol      = U16MAX;
+    node.children[0] = U16MAX;
+    node.children[1] = U16MAX;
+
     pdArrPush(tree->nodes, node);
 
     for(u16 symbol = 0; symbol < symbolCount; ++symbol)
@@ -392,7 +393,7 @@ f_internal inline u16 decodeSymbol
         const HuffmanRoot *rootEntry = &tree->root[prefix];
 
         // The symbol ends within the bits safely peeked.
-        if(rootEntry->symbol >= 0 && rootEntry->bits <= avail)
+        if(rootEntry->symbol != U16MAX && rootEntry->bits <= avail)
         {
             u16 consumed = (u16)*info->bitOffset + rootEntry->bits;
             *info->iterator += consumed >> 3;
@@ -402,7 +403,7 @@ f_internal inline u16 decodeSymbol
         }
 
         // The first 9 bits lead to a non-terminal tree node.
-        if(avail >= DS_HUFF_ROOT_BITS && rootEntry->node >= 0)
+        if(avail >= DS_HUFF_ROOT_BITS && rootEntry->node != U16MAX)
         {
             u16 consumed = (u16)*info->bitOffset + DS_HUFF_ROOT_BITS;
             *info->iterator += consumed >> 3;
@@ -430,7 +431,7 @@ f_internal inline u16 decodeSymbol
             return U16MAX;
         }
 
-        if(tree->nodes[node].symbol >= 0)
+        if(tree->nodes[node].symbol != U16MAX)
         {
             return (u16)tree->nodes[node].symbol;
         }

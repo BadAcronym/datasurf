@@ -13,9 +13,7 @@
 #define BTYPE_RESERVED        0x03
 
 #define DS_MAX_CODELEN        0x0F
-#define DS_HUFF_ROOT_BITS     9
-#define DS_HUFF_ROOT_SIZE     (1u << DS_HUFF_ROOT_BITS)
-#define DS_TABLE_MIN_LEN      0x100000 // 1MiB
+#define DS_TABLE_SMALL_LEN    0x100000 // 1MiB
 
 #define DS_END_EARLY ((u08*)1)
 
@@ -61,7 +59,9 @@ HuffmanRoot;
 typedef struct HuffmanTree
 {
     pdArr(HuffmanNode) nodes;
-    HuffmanRoot        root[DS_HUFF_ROOT_SIZE];
+    HuffmanRoot        *root;
+    u16                rootSize;
+    u08                rootBits;
     u16                nodeCount;
 }
 HuffmanTree;
@@ -88,7 +88,7 @@ typedef struct DeflateBlockInfo
     u32         *adlerA;
     u32         *adlerB;
     bool        validate;
-    bool        useTable;
+    u08         rootBits;
     StaticTree  *staticTree;
 }
 DeflateBlockInfo;
@@ -143,11 +143,6 @@ s_global const u08 bitmasks[9] =
     0x00, 0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF
 };
 
-// PERF: this is still very much the bottleneck. A root table (especially of size 9)
-// does not solve anything for small commits.
-// Look into creating a bit reservoir, maybe that helps.
-// alternatively, steer away completely from the pointer-to-bits tree data structure, if
-// I can make that happen.
 f_internal inline u16 readBits
 (
     const u08 *src,
@@ -219,7 +214,10 @@ f_internal inline void insertCode
     u16         symbol,
     u16         length
 ){
-    i32 node = 0;
+    DS_TRACE("TESTING: insertCode: code %"PRIu16", symbol %"PRIu16", length %"PRIu16,
+             code, symbol, length);
+
+    u16 node = 0;
 
     for(u08 i = 0; i < length; ++i)
     {
@@ -249,6 +247,8 @@ f_internal inline void insertCode
               "incorrectly.\nSymbol %"PRIu32" at node %"PRIu32" cannot be overwritten.",
               tree->nodes[node].symbol, node);
 
+    DS_TRACE("TESTING: tree->nodes[%"PRIu16"].symbol: %"PRIu16, node, symbol);
+
     tree->nodes[node].symbol = symbol;
 }
 
@@ -256,7 +256,7 @@ f_internal void buildRootTable
 (
     HuffmanTree *tree
 ){
-    for(u16 prefix = 0; prefix < DS_HUFF_ROOT_SIZE; ++prefix)
+    for(u16 prefix = 0; prefix < tree->rootSize; ++prefix)
     {
         HuffmanRoot *entry = &tree->root[prefix];
 
@@ -266,7 +266,7 @@ f_internal void buildRootTable
 
         u16 node = 0;
         u08 bit  = 0;
-        for(u08 depth = 0; depth < DS_HUFF_ROOT_BITS; ++depth)
+        for(u08 depth = 0; depth < tree->rootBits; ++depth)
         {
             bit  = (u08)((prefix >> depth) & 1u);
             node = tree->nodes[node].children[bit];
@@ -295,9 +295,10 @@ f_internal inline void buildTree
 (
     HuffmanTree *tree,
     const u16   *lengths,
-    u16         symbolCount,
-    bool        buildTable
+    u16         symbolCount
 ){
+    tree->rootSize = (u16)(1u << tree->rootBits);
+    tree->root     = malloc(tree->rootSize * sizeof(HuffmanRoot));
 
     u16 count[DS_MAX_CODELEN + 1]    = {0};
     u16 nextCode[DS_MAX_CODELEN + 1] = {0};
@@ -305,7 +306,7 @@ f_internal inline void buildTree
     pdArrReserve(tree->nodes, symbolCount);
 
     // root node
-    HuffmanNode node = {0};
+    HuffmanNode node;
     node.symbol      = U16MAX;
     node.children[0] = U16MAX;
     node.children[1] = U16MAX;
@@ -338,14 +339,13 @@ f_internal inline void buildTree
         u16 canonical = nextCode[length]++;
         u16 reversed  = reverseBits(canonical, length);
 
+        DS_TRACE("TESTING: inserting code: %"PRIu16, reversed);
+
         insertCode(tree, reversed, i, length);
     }
     DS_TRACE("inserted %"PRIu32" codes into the tree.", symbolCount);
 
-    if(buildTable)
-    {
-        buildRootTable(tree);
-    }
+    buildRootTable(tree);
 }
 
 f_internal inline void destroyTree
@@ -356,8 +356,15 @@ f_internal inline void destroyTree
     {
         pdArrFree(tree->nodes);
     }
+
+    if(tree->root)
+    {
+        free(tree->root);
+        tree->root = 0;
+    }
 }
 
+// PERF: bottleneck!
 f_internal inline u16 decodeSymbol
 (
     DeflateBlockInfo  *info,
@@ -365,53 +372,50 @@ f_internal inline u16 decodeSymbol
 ){
     DS_ASSERT(*info->bitOffset < 8, "bitOffset cannot be bigger than 7.");
 
-    i32 node  = 0;
+    u16 node  = 0;
     u08 depth = 0;
 
-    if(info->useTable)
+    u08 avail  = 0;
+    u16 prefix = 0;
+
+    for(u08 i = 0; i < tree->rootBits; ++i)
     {
-        u08 avail  = 0;
-        u16 prefix = 0;
+        u64 byteDelta = ((u16)*info->bitOffset + i) >> 3;
 
-        for(u08 i = 0; i < DS_HUFF_ROOT_BITS; ++i)
-        {
-            u64 byteDelta = ((u16)*info->bitOffset + i) >> 3;
-
-            if(*info->iterator >= info->srcLen ||
-               byteDelta >= info->srcLen - *info->iterator
-            ){
-                break;
-            }
-
-            u08 bitOffset = (u08)(((u16)*info->bitOffset + i) & 7u);
-            u08 bit = (u08)((info->src[*info->iterator + byteDelta] >> bitOffset) & 1u);
-
-            prefix |= (u16)bit << i;
-            ++avail;
+        if(*info->iterator >= info->srcLen ||
+           byteDelta       >= info->srcLen - *info->iterator
+        ){
+            break;
         }
 
-        const HuffmanRoot *rootEntry = &tree->root[prefix];
+        u08 bitOffset = (u08)(((u16)*info->bitOffset + i) & 7u);
+        u08 bit = (u08)((info->src[*info->iterator + byteDelta] >> bitOffset) & 1u);
 
-        // The symbol ends within the bits safely peeked.
-        if(rootEntry->symbol != U16MAX && rootEntry->bits <= avail)
-        {
-            u16 consumed = (u16)*info->bitOffset + rootEntry->bits;
-            *info->iterator += consumed >> 3;
-            *info->bitOffset = (u08)(consumed & 7u);
+        prefix |= (u16)bit << i;
+        ++avail;
+    }
 
-            return (u16)rootEntry->symbol;
-        }
+    const HuffmanRoot *rootEntry = &tree->root[prefix];
 
-        // The first 9 bits lead to a non-terminal tree node.
-        if(avail >= DS_HUFF_ROOT_BITS && rootEntry->node != U16MAX)
-        {
-            u16 consumed = (u16)*info->bitOffset + DS_HUFF_ROOT_BITS;
-            *info->iterator += consumed >> 3;
-            *info->bitOffset = (u08)(consumed & 7u);
+    // The symbol ends within the bits safely peeked.
+    if(rootEntry->symbol != U16MAX && rootEntry->bits <= avail)
+    {
+        u16 consumed = (u16)*info->bitOffset + rootEntry->bits;
+        *info->iterator += consumed >> 3;
+        *info->bitOffset = (u08)(consumed & 7u);
 
-            node = rootEntry->node;
-            depth = DS_HUFF_ROOT_BITS;
-        }
+        return (u16)rootEntry->symbol;
+    }
+
+    // The first 9 bits lead to a non-terminal tree node.
+    if(avail >= tree->rootBits && rootEntry->node != U16MAX)
+    {
+        u16 consumed = (u16)*info->bitOffset + tree->rootBits;
+        *info->iterator  += consumed >> 3;
+        *info->bitOffset  = (u08)(consumed & 7u);
+
+        node  = rootEntry->node;
+        depth = tree->rootBits;
     }
 
     for(; depth < DS_MAX_CODELEN; ++depth)
@@ -425,7 +429,7 @@ f_internal inline u16 decodeSymbol
         u08 bit = (u08)readBits(info->src, 1, info->iterator, info->bitOffset);
         node = tree->nodes[node].children[bit];
 
-        if(node < 0)
+        if(node == U16MAX)
         {
             DS_ASSERT(0, "huffman code is invalid for the tree that was given.");
             return U16MAX;
@@ -706,8 +710,11 @@ f_internal u08 *readStaticBlock
             info->staticTree->distLengths[i] = 5;
         }
 
-        buildTree(staticLitLenTree,   staticLitLenLengths,   288, info->useTable);
-        buildTree(staticDistanceTree, staticDistanceLengths, 32,  info->useTable);
+        staticDistanceTree->rootBits = info->rootBits;
+        staticDistanceTree->rootBits = info->rootBits;
+
+        buildTree(staticLitLenTree,   staticLitLenLengths,   288);
+        buildTree(staticDistanceTree, staticDistanceLengths, 32);
     }
 
     info->dst = decodeHuffmanTrees(info, &info->staticTree->litLenTree,
@@ -758,7 +765,7 @@ f_internal u08 *readDynamicBlock
     // using the lengths in compressLengths, before I can obtain the
     // codes for the other two trees.
     HuffmanTree encodedTree = {0};
-    buildTree(&encodedTree, compressLengths, 19, info->useTable);
+    buildTree(&encodedTree, compressLengths, 19);
 
     for(u16 j = 0; j < totalLength; ++j)
     {
@@ -815,9 +822,12 @@ f_internal u08 *readDynamicBlock
 
     HuffmanTree literalLengthTree = {0};
     HuffmanTree distanceTree      = {0};
-    buildTree(&literalLengthTree, litDistLengths, litLenTreeLength, info->useTable);
-    buildTree(&distanceTree, &litDistLengths[litLenTreeLength],
-              distTreeLength, info->useTable);
+
+    literalLengthTree.rootBits = info->rootBits;
+    distanceTree.rootBits      = info->rootBits;
+
+    buildTree(&literalLengthTree, litDistLengths, litLenTreeLength);
+    buildTree(&distanceTree, &litDistLengths[litLenTreeLength], distTreeLength);
 
     // with the two trees constructed, we can go through them and finally decode
     // the data! since it's actually interleaved, like this:
@@ -856,6 +866,12 @@ DeflateInfo dsReadDeflate
     DeflateInfo  resultInfo = {0};
     DeflateBlock block      = {0};
 
+    u08 rootBits = 5;
+    if(srcLen > DS_TABLE_SMALL_LEN)
+    {
+        rootBits = 8;
+    }
+
     DeflateBlockInfo blockInfo = {0};
     blockInfo.defInfo   = &resultInfo;
     blockInfo.src       = src;
@@ -864,7 +880,7 @@ DeflateInfo dsReadDeflate
     blockInfo.dstLen    = dstLen;
     blockInfo.iterator  = &i;
     blockInfo.bitOffset = &bitOffset;
-    blockInfo.useTable  = srcLen > DS_TABLE_MIN_LEN;
+    blockInfo.rootBits  = (u08)rootBits;
     blockInfo.validate  = validate;
     if(validate)
     {

@@ -413,21 +413,28 @@ f_internal u16 decodeSymbol
         return symbol;
     }
 
-    u08 bit = 0;
+    u08 bitsUsed = 0;
+    u08 maxExtra = (u08)(DS_MAX_CODELEN - depth);
+
+    ensureBits(info, maxExtra);
+
     for(; depth < DS_MAX_CODELEN; ++depth)
     {
-        if(*info->iterator >= info->srcLen)
+        if(bitsUsed >= info->bitCount)
         {
             DS_ASSERT(0, "truncated input while decoding Huffman symbol.");
             return U16MAX;
         }
 
-        bit  = (u08)readBits(info, 1);
+        u08 bit = (u08)((info->bitBuffer >> bitsUsed) & 1u);
         node = node->children[bit];
+        ++bitsUsed;
+
         DS_ASSERT(node, "invalid huffman code reached.");
 
         if(node->symbol != U16MAX)
         {
+            dropBits(info, bitsUsed);
             return node->symbol;
         }
     }
@@ -549,14 +556,10 @@ f_internal u08 *decodeHuffmanTrees
             return 0;
         }
 
-        // DS_TRACE("LZ77: (length: %"PRIu32", distance: %"PRIu32")", length, distance);
-
         if(DS_UNLIKELY(info->validate))
         {
             for(u16 l = 0; l < length; ++l)
             {
-                // DS_TRACE("wrote LZ77: 0x%X <- byte #%"PRIu64", source byte #%"PRIu64,
-                // *(dst - distance), (dst - og), (dst - og - distance));
                 *info->dst    = *(info->dst - distance);
                 *info->adlerA = (*info->adlerA + *info->dst++)  % ADLER_PRIME;
                 *info->adlerB = (*info->adlerB + *info->adlerA) % ADLER_PRIME;
@@ -846,7 +849,7 @@ DeflateInfo dsReadDeflate
     u08 rootBits = 5;
     if(srcLen > DS_TABLE_SMALL_LEN)
     {
-        rootBits = 8;
+        rootBits = 9;
     }
 
     DeflateBlockInfo blockInfo = {0};
@@ -936,11 +939,16 @@ DeflateInfo dsReadDeflate
                  i, bitOffset);
     }
 
-    if(bitOffset)
-    {
-        bitOffset = 0;
-        ++i;
-    }
+    u08 padding = blockInfo.bitCount & 7u;
+    dropBits(&blockInfo, padding);
+
+    u64 bufferedBytes = blockInfo.bitCount / 8;
+    DS_ASSERT(i >= bufferedBytes, "invalid reservoir position.");
+    i -= bufferedBytes;
+
+    blockInfo.bitBuffer = 0;
+    blockInfo.bitCount  = 0;
+    bitOffset           = 0;
 
     DS_TRACE("ending deflate stream at byte index %"PRIu64", bit offset %"PRIu8".", i,
              bitOffset);

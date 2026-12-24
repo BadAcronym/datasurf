@@ -152,7 +152,7 @@ f_internal inline bool ensureBits
         ++*info->iterator;
     }
 
-    return info->bitCount >= count;
+    return (info->bitCount >= count);
 }
 
 f_internal inline u16 peekBits
@@ -160,7 +160,7 @@ f_internal inline u16 peekBits
     DeflateBlockInfo *info,
     u08              count
 ){
-    return (u16)(info->bitBuffer & (((u64)1 << count) - 1));
+    return (u16)(info->bitBuffer & ((1u << count) - 1));
 }
 
 f_internal inline void dropBits
@@ -234,7 +234,6 @@ f_internal void insertCode
             tmp.children[0] = 0;
             tmp.children[1] = 0;
 
-            // ASAN: how does this realloc?
             pdArrPush(tree->nodes, tmp);
             child = tree->nodes + (pdArrSize(tree->nodes) - 1);
             node->children[bit] = child;
@@ -398,7 +397,6 @@ f_internal bool readFromRootTable
     return false;
 }
 
-// PERF: bottleneck!!!!
 f_internal u16 decodeSymbol
 (
     DeflateBlockInfo  *info,

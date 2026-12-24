@@ -140,7 +140,7 @@ s_global const u08 distanceExtraBits[30] =
     11, 11, 12, 12, 13, 13
 };
 
-f_internal bool ensureBits
+f_internal inline bool ensureBits
 (
     DeflateBlockInfo *info,
     u08              count
@@ -155,7 +155,7 @@ f_internal bool ensureBits
     return info->bitCount >= count;
 }
 
-f_internal u16 peekBits
+f_internal inline u16 peekBits
 (
     DeflateBlockInfo *info,
     u08              count
@@ -163,7 +163,7 @@ f_internal u16 peekBits
     return (u16)(info->bitBuffer & (((u64)1 << count) - 1));
 }
 
-f_internal void dropBits
+f_internal inline void dropBits
 (
     DeflateBlockInfo *info,
     u08              count
@@ -172,7 +172,7 @@ f_internal void dropBits
     info->bitCount    = (u08)(info->bitCount - count);
 }
 
-f_internal u16 readBits
+f_internal inline u16 readBits
 (
     DeflateBlockInfo *info,
     u08              bitCount

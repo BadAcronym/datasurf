@@ -36,7 +36,7 @@ DynHuffBlock;
 typedef struct HuffmanCode
 {
     u16 code;
-    u16 length;
+    u08 length;
     u16 symbol;
 }
 HuffmanCode;
@@ -98,7 +98,7 @@ s_global const u08 dynHuffCodelenghOrder[19] =
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
 };
 
-s_global const u16 lengthBases[28] =
+s_global const u08 lengthBases[28] =
 {
       3,   4,   5,   6,
       7,   8,   9,  10,
@@ -212,11 +212,8 @@ f_internal inline void insertCode
     HuffmanTree *tree,
     u16         code,
     u16         symbol,
-    u16         length
+    u08         length
 ){
-    DS_TRACE("TESTING: insertCode: code %"PRIu16", symbol %"PRIu16", length %"PRIu16,
-             code, symbol, length);
-
     u16 node = 0;
 
     for(u08 i = 0; i < length; ++i)
@@ -246,8 +243,6 @@ f_internal inline void insertCode
     DS_ASSERT(tree->nodes[node].symbol == U16MAX, "huffman tree is constructed "
               "incorrectly.\nSymbol %"PRIu32" at node %"PRIu32" cannot be overwritten.",
               tree->nodes[node].symbol, node);
-
-    DS_TRACE("TESTING: tree->nodes[%"PRIu16"].symbol: %"PRIu16, node, symbol);
 
     tree->nodes[node].symbol = symbol;
 }
@@ -330,7 +325,7 @@ f_internal inline void buildTree
 
     for(u16 i = 0; i < symbolCount; ++i)
     {
-        u16 length = lengths[i];
+        u08 length = (u08)lengths[i];
         if(!length)
         {
             continue;
@@ -338,8 +333,6 @@ f_internal inline void buildTree
 
         u16 canonical = nextCode[length]++;
         u16 reversed  = reverseBits(canonical, length);
-
-        DS_TRACE("TESTING: inserting code: %"PRIu16, reversed);
 
         insertCode(tree, reversed, i, length);
     }
@@ -429,15 +422,9 @@ f_internal inline u16 decodeSymbol
         u08 bit = (u08)readBits(info->src, 1, info->iterator, info->bitOffset);
         node = tree->nodes[node].children[bit];
 
-        if(node == U16MAX)
-        {
-            DS_ASSERT(0, "huffman code is invalid for the tree that was given.");
-            return U16MAX;
-        }
-
         if(tree->nodes[node].symbol != U16MAX)
         {
-            return (u16)tree->nodes[node].symbol;
+            return tree->nodes[node].symbol;
         }
     }
 

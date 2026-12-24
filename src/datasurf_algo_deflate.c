@@ -90,9 +90,8 @@ typedef struct DeflateBlockInfo
     bool        validate;
     u08         rootBits;
     StaticTree  *staticTree;
-    // TESTING:
-    u64 bitBuffer; // unread bits; next bit to consume is bit 0
-    u08 bitCount;  // number of valid bits in bitBuffer
+    u64         bitBuffer;
+    u08         bitCount;
 }
 DeflateBlockInfo;
 
@@ -141,7 +140,7 @@ s_global const u08 distanceExtraBits[30] =
     11, 11, 12, 12, 13, 13
 };
 
-f_internal inline bool ensureBits
+f_internal bool ensureBits
 (
     DeflateBlockInfo *info,
     u08              count
@@ -156,7 +155,7 @@ f_internal inline bool ensureBits
     return info->bitCount >= count;
 }
 
-f_internal inline u16 peekBits
+f_internal u16 peekBits
 (
     DeflateBlockInfo *info,
     u08              count
@@ -164,7 +163,7 @@ f_internal inline u16 peekBits
     return (u16)(info->bitBuffer & (((u64)1 << count) - 1));
 }
 
-f_internal inline void dropBits
+f_internal void dropBits
 (
     DeflateBlockInfo *info,
     u08              count
@@ -173,7 +172,7 @@ f_internal inline void dropBits
     info->bitCount    = (u08)(info->bitCount - count);
 }
 
-f_internal inline u16 readBits
+f_internal u16 readBits
 (
     DeflateBlockInfo *info,
     u08              bitCount
@@ -191,7 +190,7 @@ f_internal inline u16 readBits
     return value;
 }
 
-f_internal inline u16 reverseBits
+f_internal u16 reverseBits
 (
     u16 code,
     u16 length
@@ -212,7 +211,7 @@ f_internal inline u16 reverseBits
     return result;
 }
 
-f_internal inline void insertCode
+f_internal void insertCode
 (
     HuffmanTree *tree,
     u16         code,
@@ -255,7 +254,7 @@ f_internal inline void insertCode
     node->symbol = symbol;
 }
 
-f_internal inline void buildRootTable
+f_internal void buildRootTable
 (
     HuffmanTree *tree
 ){
@@ -295,7 +294,7 @@ f_internal inline void buildRootTable
     }
 }
 
-f_internal inline void buildTree
+f_internal void buildTree
 (
     HuffmanTree *tree,
     const u16   *lengths,
@@ -349,7 +348,7 @@ f_internal inline void buildTree
     buildRootTable(tree);
 }
 
-f_internal inline void destroyTree
+f_internal void destroyTree
 (
     HuffmanTree *tree
 ){
@@ -365,7 +364,7 @@ f_internal inline void destroyTree
     }
 }
 
-f_internal inline bool readFromRootTable
+f_internal bool readFromRootTable
 (
     DeflateBlockInfo  *info,
     const HuffmanTree *tree,
@@ -399,8 +398,8 @@ f_internal inline bool readFromRootTable
     return false;
 }
 
-// PERF: bottleneck!
-f_internal inline u16 decodeSymbol
+// PERF: bottleneck!!!!
+f_internal u16 decodeSymbol
 (
     DeflateBlockInfo  *info,
     const HuffmanTree *tree
@@ -578,7 +577,7 @@ f_internal u08 *decodeHuffmanTrees
                 return DS_END_EARLY;
             }
 
-            if(DS_LIKELY(distance > length))
+            if(distance > length)
             {
                 memcpy(info->dst, info->dst - distance, length);
                 info->dst += length;
